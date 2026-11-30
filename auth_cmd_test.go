@@ -170,6 +170,7 @@ func TestCredentialsUsername(t *testing.T) {
 		{"surrounding whitespace", `{"username":"  alice ","auth_token":"t"}`, "alice"},
 		{"invalid JSON", `not json`, ""},
 		{"missing username", `{"auth_token":"t"}`, ""},
+		{"C1 and bidi override dropped", `{"username":"a\u009bl\u202eice","auth_token":"t"}`, "alice"},
 		{"control characters dropped", `{"username":"al\u001b[2Jice","auth_token":"t"}`, "al[2Jice"},
 	}
 	for _, tc := range cases {

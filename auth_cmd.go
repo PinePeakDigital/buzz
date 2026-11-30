@@ -192,10 +192,11 @@ func readCredentialsInput(f *os.File) (input string, hidden bool, err error) {
 func credentialsUsername(input string) string {
 	var creds Account
 	_ = json.Unmarshal([]byte(strings.TrimSpace(input)), &creds)
-	// The username is printed to the terminal; drop control characters so a
-	// pasted blob cannot inject escape sequences into the confirmation line.
+	// The username is printed to the terminal; drop control and invisible
+	// formatting characters (bidi overrides, zero-width, line separators) so a
+	// pasted blob cannot inject escape sequences or spoof the confirmation line.
 	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
@@ -213,7 +214,11 @@ func readHidden(f *os.File) ([]byte, error) {
 	fd := f.Fd()
 	state, stateErr := term.GetState(fd)
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	watched := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // keep nohup's SIGHUP ignore intact
+		watched = append(watched, syscall.SIGHUP)
+	}
+	signal.Notify(sigs, watched...)
 	done := make(chan struct{})
 	defer func() {
 		signal.Stop(sigs)
