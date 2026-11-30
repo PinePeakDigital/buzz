@@ -225,9 +225,9 @@ func TestLooksLikeTruncatedPaste(t *testing.T) {
 	}
 }
 
-// Only guards against a panic on a non-terminal fd (the ioctl fails with
-// ENOTTY and is ignored). The request constants are checked by hand on a pty.
-func TestDiscardPendingInputNonTTY(t *testing.T) {
+// Only guards against a panic or hang on a non-terminal fd. The ioctl request
+// constants and the no-echo behavior are checked by hand on a pty.
+func TestDrainInputNonTTY(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

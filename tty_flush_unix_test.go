@@ -41,7 +41,7 @@ func TestDrainInputHonoursHardCap(t *testing.T) {
 			select {
 			case <-stop:
 				return
-			case <-time.After(5 * time.Millisecond):
+			case <-time.After(2 * time.Millisecond):
 				if _, err := w.WriteString("x"); err != nil {
 					return
 				}
@@ -49,8 +49,36 @@ func TestDrainInputHonoursHardCap(t *testing.T) {
 		}
 	}()
 	start := time.Now()
-	drainInput(r.Fd(), 100*time.Millisecond, 300*time.Millisecond)
-	if d := time.Since(start); d < 250*time.Millisecond || d > time.Second {
-		t.Fatalf("drain took %v, want about the 300ms cap", d)
+	drainInput(r.Fd(), 250*time.Millisecond, 500*time.Millisecond)
+	if d := time.Since(start); d < 400*time.Millisecond || d > 2*time.Second {
+		t.Fatalf("drain took %v, want about the 500ms cap", d)
+	}
+}
+
+func TestDrainInputReturnsOnIdle(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	start := time.Now()
+	drainInput(r.Fd(), 50*time.Millisecond, 5*time.Second)
+	if d := time.Since(start); d < 50*time.Millisecond || d > 2*time.Second {
+		t.Fatalf("idle drain took %v, want about 50ms", d)
+	}
+}
+
+func TestDrainInputReturnsOnHangup(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	w.Close()
+	start := time.Now()
+	drainInput(r.Fd(), 5*time.Second, 5*time.Second)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("drain on a closed pipe took %v, want an immediate return", d)
 	}
 }

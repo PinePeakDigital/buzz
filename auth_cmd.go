@@ -215,12 +215,14 @@ func credentialsUsername(input string) string {
 	return strings.TrimSpace(clean)
 }
 
-// readHidden reads a line from the terminal f without echo. ReadPassword's
-// deferred restore does not run if a signal kills the process, which would
-// leave the shell in no-echo mode, so SIGINT, SIGTERM and SIGHUP are caught
-// for the duration of the read to restore the terminal state and exit with the
-// conventional 128+signal status (130 for Ctrl-C). Best effort: a signal that
-// arrives as the read returns is dropped.
+// readHidden reads a line from the terminal f without echo. The terminal is
+// held in raw (no-echo) mode through the read and a drain of the rest of a
+// multi-line paste, and restored by a defer, so echo is never back on while
+// pasted bytes are still arriving. The restore does not run if a signal kills
+// the process, which would leave the shell in no-echo mode, so SIGINT, SIGTERM
+// and SIGHUP are caught until readHidden returns to restore the terminal state
+// and exit with the conventional 128+signal status (130 for Ctrl-C). Best
+// effort: a signal that arrives after readHidden returns is dropped.
 func readHidden(f *os.File) ([]byte, error) {
 	fd := f.Fd()
 	// Raw mode keeps echo off until the drain below has finished.

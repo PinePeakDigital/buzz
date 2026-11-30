@@ -9,11 +9,11 @@ import (
 )
 
 // drainInput reads and discards input from fd until none has arrived for idle,
-// or until max has elapsed, then flushes whatever is still queued. The caller
+// or until limit has elapsed, then flushes whatever is still queued. The caller
 // keeps echo off for the duration, so the rest of a multi-line paste that
 // ReadPassword left behind is neither echoed nor read by the shell.
-func drainInput(fd uintptr, idle, max time.Duration) {
-	deadline := time.Now().Add(max)
+func drainInput(fd uintptr, idle, limit time.Duration) {
+	deadline := time.Now().Add(limit)
 	buf := make([]byte, 4096)
 	for {
 		wait := minDuration(idle, time.Until(deadline))

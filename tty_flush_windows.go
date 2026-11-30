@@ -9,11 +9,11 @@ import (
 )
 
 // drainInput discards console input until none has arrived for idle, or until
-// max has elapsed, so the rest of a multi-line paste that ReadPassword left
+// limit has elapsed, so the rest of a multi-line paste that ReadPassword left
 // behind is not read by the shell after buzz exits.
-func drainInput(fd uintptr, idle, max time.Duration) {
+func drainInput(fd uintptr, idle, limit time.Duration) {
 	h := windows.Handle(fd)
-	deadline := time.Now().Add(max)
+	deadline := time.Now().Add(limit)
 	for {
 		wait := minDuration(idle, time.Until(deadline))
 		if wait <= 0 {
