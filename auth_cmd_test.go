@@ -207,3 +207,29 @@ func TestParseAndSaveCredentialsErrorDoesNotQuoteInput(t *testing.T) {
 		t.Errorf("error quotes the input: %v", err)
 	}
 }
+
+func TestLooksLikeTruncatedPaste(t *testing.T) {
+	cases := map[string]bool{
+		`{`:                                 true,
+		`  {  `:                             true,
+		`{"username":"a","auth_token":"b"}`: false,
+		`SECRETTOKEN`:                       false,
+		``:                                  false,
+	}
+	for in, want := range cases {
+		if got := looksLikeTruncatedPaste(in); got != want {
+			t.Errorf("looksLikeTruncatedPaste(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+// A closed pipe is not a terminal; the flush must tolerate it without panic.
+func TestDiscardPendingInputNonTTY(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	discardPendingInput(r.Fd())
+}

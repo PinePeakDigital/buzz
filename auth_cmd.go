@@ -81,6 +81,9 @@ func handleAuthLoginCommand() {
 	}
 
 	if _, err := parseAndSaveCredentials(input); err != nil {
+		if hidden && looksLikeTruncatedPaste(input) {
+			err = fmt.Errorf("paste the credentials JSON on one line")
+		}
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 		os.Exit(1)
 	}
@@ -187,6 +190,13 @@ func readCredentialsInput(f *os.File) (input string, hidden bool, err error) {
 	return line, false, nil
 }
 
+// looksLikeTruncatedPaste reports whether a single hidden-read line starts a
+// JSON object but does not close it: the first line of pretty-printed JSON.
+func looksLikeTruncatedPaste(input string) bool {
+	t := strings.TrimSpace(input)
+	return strings.HasPrefix(t, "{") && !strings.HasSuffix(t, "}")
+}
+
 // credentialsUsername extracts the username from already-validated
 // credentials JSON, for the confirmation message.
 func credentialsUsername(input string) string {
@@ -244,5 +254,9 @@ func readHidden(f *os.File) ([]byte, error) {
 		case <-done:
 		}
 	}()
-	return term.ReadPassword(fd)
+	b, err := term.ReadPassword(fd)
+	// ReadPassword stops at the first newline; drop the rest of a multi-line
+	// paste before the shell can read it (it would include the auth token).
+	discardPendingInput(fd)
+	return b, err
 }
