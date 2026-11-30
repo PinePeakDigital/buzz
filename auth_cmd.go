@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
+	"unicode"
 
 	"github.com/charmbracelet/x/term"
 )
@@ -61,11 +63,12 @@ func handleAuthLoginCommand() {
 	fmt.Println("Get them from: https://www.beeminder.com/api/v1/auth_token.json")
 	fmt.Println("")
 	fmt.Println(`Format: {"username":"your_username","auth_token":"your_token"}`)
-	fmt.Print(credentialsPrompt(term.IsTerminal(os.Stdin.Fd())))
+	interactive := term.IsTerminal(os.Stdin.Fd())
+	fmt.Print(credentialsPrompt(interactive))
 
 	input, hidden, err := readCredentialsInput(os.Stdin)
 	if err != nil {
-		if term.IsTerminal(os.Stdin.Fd()) {
+		if interactive {
 			// No echo, so no newline after the prompt: keep the error off it.
 			fmt.Fprintln(os.Stderr)
 		}
@@ -154,7 +157,8 @@ func credentialsPrompt(interactive bool) string {
 
 // readCredentialsInput reads the pasted credentials from f. hidden reports
 // that f is an interactive terminal and the input was read without echo, so
-// the auth token never lands in scrollback or terminal recordings.
+// the pasted text is not shown on screen. Only the first line is read from a
+// terminal, and error messages built from the input are the caller's concern.
 //
 // When f is piped (not a terminal), the whole stream is read so
 // pretty-printed/multiline JSON survives intact. A character device that is
@@ -188,18 +192,28 @@ func readCredentialsInput(f *os.File) (input string, hidden bool, err error) {
 func credentialsUsername(input string) string {
 	var creds Account
 	_ = json.Unmarshal([]byte(strings.TrimSpace(input)), &creds)
-	return strings.TrimSpace(creds.Username)
+	// The username is printed to the terminal; drop control characters so a
+	// pasted blob cannot inject escape sequences into the confirmation line.
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, creds.Username)
+	return strings.TrimSpace(clean)
 }
 
 // readHidden reads a line from the terminal f without echo. ReadPassword's
-// deferred restore does not run if Ctrl-C kills the process, which would leave
-// the shell in no-echo mode, so SIGINT is caught for the duration of the read
-// to restore the terminal state and exit 130.
+// deferred restore does not run if a signal kills the process, which would
+// leave the shell in no-echo mode, so SIGINT, SIGTERM and SIGHUP are caught
+// for the duration of the read to restore the terminal state and exit with the
+// conventional 128+signal status (130 for Ctrl-C). Best effort: a signal that
+// arrives as the read returns is dropped.
 func readHidden(f *os.File) ([]byte, error) {
 	fd := f.Fd()
 	state, stateErr := term.GetState(fd)
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan struct{})
 	defer func() {
 		signal.Stop(sigs)
@@ -207,7 +221,7 @@ func readHidden(f *os.File) ([]byte, error) {
 	}()
 	go func() {
 		select {
-		case <-sigs:
+		case sig := <-sigs:
 			select {
 			case <-done:
 				return // the read already finished; nothing to abort
@@ -217,7 +231,11 @@ func readHidden(f *os.File) ([]byte, error) {
 				_ = term.Restore(fd, state)
 			}
 			fmt.Fprintln(os.Stderr)
-			os.Exit(130)
+			code := 130
+			if n, ok := sig.(syscall.Signal); ok {
+				code = 128 + int(n)
+			}
+			os.Exit(code)
 		case <-done:
 		}
 	}()

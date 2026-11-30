@@ -163,3 +163,46 @@ func TestCredentialsPrompt(t *testing.T) {
 		t.Errorf("piped prompt = %q", got)
 	}
 }
+
+func TestCredentialsUsername(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"plain", `{"username":"alice","auth_token":"t"}`, "alice"},
+		{"surrounding whitespace", `{"username":"  alice ","auth_token":"t"}`, "alice"},
+		{"invalid JSON", `not json`, ""},
+		{"missing username", `{"auth_token":"t"}`, ""},
+		{"control characters dropped", `{"username":"al\u001b[2Jice","auth_token":"t"}`, "al[2Jice"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := credentialsUsername(tc.in); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A character device that is not a terminal takes the single-line fallback;
+// /dev/null yields EOF with nothing read, which must be an error, not "".
+func TestReadCredentialsInputCharDeviceEmpty(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer f.Close()
+	if _, hidden, err := readCredentialsInput(f); err == nil || hidden {
+		t.Errorf("err = %v, hidden = %v; want an error and hidden=false", err, hidden)
+	}
+}
+
+// The parse error is shown on screen, so it must not quote the input: a
+// json.SyntaxError would print the first character of a pasted bare token.
+func TestParseAndSaveCredentialsErrorDoesNotQuoteInput(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	_, err := parseAndSaveCredentials("SECRETTOKEN")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.Contains(err.Error(), "'S'") || strings.Contains(err.Error(), "invalid character") {
+		t.Errorf("error quotes the input: %v", err)
+	}
+}
