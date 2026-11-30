@@ -25,8 +25,8 @@ func drainInput(fd uintptr, idle, limit time.Duration) {
 		if err == unix.EINTR {
 			continue
 		}
-		if err != nil || n == 0 {
-			break // error or idle
+		if err != nil || n == 0 || fds[0].Revents&unix.POLLIN == 0 {
+			break // error, idle, or hangup/invalid fd with nothing to read
 		}
 		m, err := unix.Read(int(fd), buf)
 		if err == unix.EINTR {
