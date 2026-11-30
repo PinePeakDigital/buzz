@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 )
@@ -233,5 +234,5 @@ func TestDiscardPendingInputNonTTY(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	discardPendingInput(r.Fd())
+	drainInput(r.Fd(), 10*time.Millisecond, 50*time.Millisecond)
 }

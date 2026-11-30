@@ -223,7 +223,13 @@ func credentialsUsername(input string) string {
 // arrives as the read returns is dropped.
 func readHidden(f *os.File) ([]byte, error) {
 	fd := f.Fd()
-	state, stateErr := term.GetState(fd)
+	// Raw mode keeps echo off until the drain below has finished.
+	// ReadPassword saves and restores the state it finds, which is this one,
+	// so echo is never back on while the rest of a paste is still arriving.
+	state, stateErr := term.MakeRaw(fd)
+	if stateErr == nil {
+		defer term.Restore(fd, state) //nolint:errcheck // also covers error and panic exits
+	}
 	sigs := make(chan os.Signal, 1)
 	watched := []os.Signal{os.Interrupt, syscall.SIGTERM}
 	if !signal.Ignored(syscall.SIGHUP) { // keep nohup's SIGHUP ignore intact
@@ -257,9 +263,10 @@ func readHidden(f *os.File) ([]byte, error) {
 	}()
 	b, err := term.ReadPassword(fd)
 	// ReadPassword stops at the first newline; drop the rest of a multi-line
-	// paste that is already queued, so the shell does not read it (it would
-	// include the auth token). Bytes still arriving after this point, and the
-	// signal-exit path, are not covered.
-	discardPendingInput(fd)
+	// paste, queued or still arriving, so the shell does not read it (it would
+	// include the auth token). Echo is still off here when MakeRaw succeeded.
+	// The signal-exit path is not covered, and Ctrl-C typed during the drain is
+	// discarded rather than delivered.
+	drainInput(fd, drainIdle, drainMax)
 	return b, err
 }

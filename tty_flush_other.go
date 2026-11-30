@@ -1,6 +1,9 @@
-//go:build !linux && !darwin && !freebsd && !netbsd && !openbsd && !dragonfly
+//go:build !linux && !darwin && !freebsd && !netbsd && !openbsd && !dragonfly && !windows
 
 package main
 
-// discardPendingInput is a no-op where tcflush is unavailable (Windows, solaris, aix, plan9, js).
-func discardPendingInput(fd uintptr) {}
+import "time"
+
+// drainInput is a no-op where neither tcflush nor FlushConsoleInputBuffer is
+// available (solaris, aix, plan9, js).
+func drainInput(fd uintptr, idle, max time.Duration) {}
