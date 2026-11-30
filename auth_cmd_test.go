@@ -213,6 +213,7 @@ func TestLooksLikeTruncatedPaste(t *testing.T) {
 		`{`:                                 true,
 		`  {  `:                             true,
 		`{"username":"a","auth_token":"b"}`: false,
+		`{"username":"a",`:                  true,
 		`SECRETTOKEN`:                       false,
 		``:                                  false,
 	}
@@ -223,7 +224,8 @@ func TestLooksLikeTruncatedPaste(t *testing.T) {
 	}
 }
 
-// A closed pipe is not a terminal; the flush must tolerate it without panic.
+// Only guards against a panic on a non-terminal fd (the ioctl fails with
+// ENOTTY and is ignored). The request constants are checked by hand on a pty.
 func TestDiscardPendingInputNonTTY(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {

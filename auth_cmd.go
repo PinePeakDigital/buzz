@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -82,7 +83,7 @@ func handleAuthLoginCommand() {
 
 	if _, err := parseAndSaveCredentials(input); err != nil {
 		if hidden && looksLikeTruncatedPaste(input) {
-			err = fmt.Errorf("paste the credentials JSON on one line")
+			err = errors.New("input looks incomplete; paste the credentials JSON on one line")
 		}
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 		os.Exit(1)
@@ -256,7 +257,9 @@ func readHidden(f *os.File) ([]byte, error) {
 	}()
 	b, err := term.ReadPassword(fd)
 	// ReadPassword stops at the first newline; drop the rest of a multi-line
-	// paste before the shell can read it (it would include the auth token).
+	// paste that is already queued, so the shell does not read it (it would
+	// include the auth token). Bytes still arriving after this point, and the
+	// signal-exit path, are not covered.
 	discardPendingInput(fd)
 	return b, err
 }
