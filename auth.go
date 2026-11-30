@@ -29,7 +29,10 @@ func parseAndSaveCredentials(input string) (*Config, error) {
 	// decoding it as a Config would let it overwrite unrelated settings.
 	var creds Account
 	if err := json.Unmarshal([]byte(input), &creds); err != nil {
-		return nil, fmt.Errorf("invalid JSON format: %w", err)
+		// Deliberately not wrapping err: a json.SyntaxError quotes the first
+		// offending character of the input, which for a pasted bare token is
+		// the token itself, and this message is shown on screen.
+		return nil, fmt.Errorf("invalid JSON format")
 	}
 
 	// Validate that required fields are present. Trim first so whitespace-only
@@ -91,6 +94,8 @@ func initialAuthModel() authModel {
 	ti.Focus()
 	ti.CharLimit = 500
 	ti.Width = 80
+	// The pasted blob contains the auth token; keep it off the screen.
+	ti.EchoMode = textinput.EchoPassword
 
 	return authModel{
 		textInput: ti,

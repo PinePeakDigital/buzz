@@ -2,9 +2,17 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"unicode"
+
+	"github.com/charmbracelet/x/term"
 )
 
 // printAuthHelp prints usage for the `buzz auth` command group.
@@ -56,36 +64,34 @@ func handleAuthLoginCommand() {
 	fmt.Println("Get them from: https://www.beeminder.com/api/v1/auth_token.json")
 	fmt.Println("")
 	fmt.Println(`Format: {"username":"your_username","auth_token":"your_token"}`)
-	fmt.Print("> ")
+	interactive := term.IsTerminal(os.Stdin.Fd())
+	fmt.Print(credentialsPrompt(interactive))
 
-	// When stdin is piped (not a terminal), read the whole stream so
-	// pretty-printed/multiline JSON survives intact. For an interactive
-	// terminal, read a single line so the prompt returns as soon as the user
-	// pastes their one-line credentials and presses Enter (reading to EOF
-	// would instead block until Ctrl+D).
-	var input string
-	if fi, statErr := os.Stdin.Stat(); statErr == nil && (fi.Mode()&os.ModeCharDevice) == 0 {
-		b, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: failed to read credentials: %s\n", err)
-			os.Exit(1)
+	input, hidden, err := readCredentialsInput(os.Stdin)
+	if err != nil {
+		if interactive {
+			// No echo, so no newline after the prompt: keep the error off it.
+			fmt.Fprintln(os.Stderr)
 		}
-		input = string(b)
-	} else {
-		// ReadString returns io.EOF along with any data read before the stream
-		// ended (e.g. piped input with no trailing newline). Only treat it as a
-		// failure when nothing was read at all.
-		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-		if err != nil && line == "" {
-			fmt.Fprintf(os.Stderr, "Error: failed to read credentials: %s\n", err)
-			os.Exit(1)
-		}
-		input = line
+		fmt.Fprintf(os.Stderr, "Error: failed to read credentials: %s\n", err)
+		os.Exit(1)
+	}
+	if hidden {
+		// No echo means the Enter keypress produced no newline either.
+		fmt.Println("")
 	}
 
 	if _, err := parseAndSaveCredentials(input); err != nil {
+		if hidden && looksLikeTruncatedPaste(input) {
+			err = errors.New("input looks incomplete; paste the credentials JSON on one line")
+		}
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 		os.Exit(1)
+	}
+
+	if hidden {
+		fmt.Printf("✓ Saved token for %s\n", credentialsUsername(input))
+		return
 	}
 
 	fmt.Println("")
@@ -142,4 +148,127 @@ func runAuthLogoutCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "Removed account: %s\n", args[0])
 	return 0
+}
+
+// credentialsPrompt returns the prompt shown before the credentials are read.
+// Only the terminal path reads without echo, so only it carries the hint.
+func credentialsPrompt(interactive bool) string {
+	if interactive {
+		return "(input hidden) > "
+	}
+	return "> "
+}
+
+// readCredentialsInput reads the pasted credentials from f. hidden reports
+// that f is an interactive terminal and the input was read without echo, so
+// the pasted text is not shown on screen. Only the first line is read from a
+// terminal, and error messages built from the input are the caller's concern.
+//
+// When f is piped (not a terminal), the whole stream is read so
+// pretty-printed/multiline JSON survives intact. A character device that is
+// not a terminal falls back to a single line.
+func readCredentialsInput(f *os.File) (input string, hidden bool, err error) {
+	if term.IsTerminal(f.Fd()) {
+		b, err := readHidden(f)
+		if err != nil {
+			return "", false, err
+		}
+		return string(b), true, nil
+	}
+	if fi, statErr := f.Stat(); statErr == nil && (fi.Mode()&os.ModeCharDevice) == 0 {
+		b, err := io.ReadAll(f)
+		if err != nil {
+			return "", false, err
+		}
+		return string(b), false, nil
+	}
+	// ReadString returns io.EOF along with any data read before the stream
+	// ended. Only treat it as a failure when nothing was read at all.
+	line, err := bufio.NewReader(f).ReadString('\n')
+	if err != nil && line == "" {
+		return "", false, err
+	}
+	return line, false, nil
+}
+
+// looksLikeTruncatedPaste reports whether a single hidden-read line starts a
+// JSON object but does not close it: the first line of pretty-printed JSON.
+func looksLikeTruncatedPaste(input string) bool {
+	t := strings.TrimSpace(input)
+	return strings.HasPrefix(t, "{") && !strings.HasSuffix(t, "}")
+}
+
+// credentialsUsername extracts the username from already-validated
+// credentials JSON, for the confirmation message.
+func credentialsUsername(input string) string {
+	var creds Account
+	_ = json.Unmarshal([]byte(strings.TrimSpace(input)), &creds)
+	// The username is printed to the terminal; drop control and invisible
+	// formatting characters (bidi overrides, zero-width, line separators) so a
+	// pasted blob cannot inject escape sequences or spoof the confirmation line.
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, creds.Username)
+	return strings.TrimSpace(clean)
+}
+
+// readHidden reads a line from the terminal f without echo. The terminal is
+// held in raw (no-echo) mode through the read and a drain of the rest of a
+// multi-line paste, and restored by a defer, so echo is never back on while
+// pasted bytes are still arriving. The restore does not run if a signal kills
+// the process, which would leave the shell in no-echo mode, so SIGINT, SIGTERM
+// and SIGHUP are caught until readHidden returns to restore the terminal state
+// and exit with the conventional 128+signal status (130 for Ctrl-C). Best
+// effort: a signal that arrives after readHidden returns is dropped.
+func readHidden(f *os.File) ([]byte, error) {
+	fd := f.Fd()
+	// Raw mode keeps echo off until the drain below has finished.
+	// ReadPassword saves and restores the state it finds, which is this one,
+	// so echo is never back on while the rest of a paste is still arriving.
+	state, stateErr := term.MakeRaw(fd)
+	if stateErr == nil {
+		defer term.Restore(fd, state) //nolint:errcheck // also covers error and panic exits
+	}
+	sigs := make(chan os.Signal, 1)
+	watched := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // keep nohup's SIGHUP ignore intact
+		watched = append(watched, syscall.SIGHUP)
+	}
+	signal.Notify(sigs, watched...)
+	done := make(chan struct{})
+	defer func() {
+		signal.Stop(sigs)
+		close(done)
+	}()
+	go func() {
+		select {
+		case sig := <-sigs:
+			select {
+			case <-done:
+				return // the read already finished; nothing to abort
+			default:
+			}
+			if stateErr == nil {
+				_ = term.Restore(fd, state)
+			}
+			fmt.Fprintln(os.Stderr)
+			code := 130
+			if n, ok := sig.(syscall.Signal); ok {
+				code = 128 + int(n)
+			}
+			os.Exit(code)
+		case <-done:
+		}
+	}()
+	b, err := term.ReadPassword(fd)
+	// ReadPassword stops at the first newline; drop the rest of a multi-line
+	// paste, queued or still arriving, so the shell does not read it (it would
+	// include the auth token). Echo is still off here when MakeRaw succeeded.
+	// The signal-exit path is not covered, and Ctrl-C typed during the drain is
+	// discarded rather than delivered.
+	drainInput(fd, drainIdle, drainMax)
+	return b, err
 }
