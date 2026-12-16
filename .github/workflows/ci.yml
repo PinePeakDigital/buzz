@@ -34,7 +34,7 @@ jobs:
       
       - name: Auto-commit formatting changes
         if: github.event.pull_request.head.repo.full_name == github.repository
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+        uses: stefanzweifel/git-auto-commit-action@4dc6a2eaa28d93d9006234eba20f1ae71db6dced # v7.3.0
         with:
           commit_message: 'chore: run go fmt'
           commit_user_name: 'github-actions[bot]'
@@ -161,7 +161,7 @@ jobs:
             }
 
       - name: Create or update pre-release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: pr-${{ github.event.pull_request.number }}-latest
           name: "PR #${{ github.event.pull_request.number }} - Latest Build"
