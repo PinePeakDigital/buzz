@@ -87,7 +87,7 @@ jobs:
 
       - name: Create Release
         if: steps.version.outputs.skip == 'false'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ steps.version.outputs.version }}
           name: Release ${{ steps.version.outputs.version }}
@@ -164,7 +164,7 @@ jobs:
         run: ./scripts/demo/record.sh
 
       - name: Commit refreshed demo GIF
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+        uses: stefanzweifel/git-auto-commit-action@4dc6a2eaa28d93d9006234eba20f1ae71db6dced # v7.3.0
         with:
           commit_message: 'chore(demo): refresh demo gif'
           commit_user_name: 'github-actions[bot]'
